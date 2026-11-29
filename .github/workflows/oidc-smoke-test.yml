@@ -14,12 +14,14 @@ jobs:
       id-token: write   # lets this job request a GitHub OIDC token (grants no AWS access by itself)
       contents: read
     steps:
-       - name: Show OIDC claims (debug)
+      # Temporary debug step: prints the public claims GitHub puts in the token
+      # (not the token itself) so we can compare them with the role's trust rule.
+      - name: Show OIDC claims (debug)
         run: |
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
             | python3 -c "import sys,json,base64; t=json.load(sys.stdin)['value'].split('.')[1]; t+='='*(-len(t)%4); c=json.loads(base64.urlsafe_b64decode(t)); print({k:c.get(k) for k in ['sub','aud','repository','ref']})"
-            
+
       - name: Assume AWS role via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
