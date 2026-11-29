@@ -1,0 +1,24 @@
+name: oidc-smoke-test
+
+# Manual run: proves GitHub can assume the AWS role with NO stored keys.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  whoami:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # lets this job request a GitHub OIDC token (grants no AWS access by itself)
+      contents: read
+    steps:
+      - name: Assume AWS role via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Who am I?
+        run: aws sts get-caller-identity --query Arn --output text

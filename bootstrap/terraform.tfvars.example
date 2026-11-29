@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (gitignored) and edit.
+aws_region   = "us-east-2"
+github_owner = "your-github-user-or-org"
+alert_email  = "you@example.com"

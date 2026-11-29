@@ -1,0 +1,12 @@
+# After the first apply, copy this file to backend.tf, fill in the bucket
+# name (terraform output -raw state_bucket), then run:
+#   terraform init -migrate-state
+terraform {
+  backend "s3" {
+    bucket       = "REPLACE_WITH_STATE_BUCKET_OUTPUT"
+    key          = "bootstrap/terraform.tfstate"
+    region       = "us-east-2"
+    encrypt      = true
+    use_lockfile = true
+  }
+}

@@ -1,0 +1,25 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+override.tf
+override.tf.json
+
+# Local variable files (may hold emails, account details) - commit only *.example
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Local backend config is generated per machine
+bootstrap/backend.tf
+
+# Secrets and local env files - never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.aws/
