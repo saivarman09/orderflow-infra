@@ -37,3 +37,15 @@ variable "create_github_oidc_provider" {
   type        = bool
   default     = true
 }
+
+variable "github_owner_id" {
+  description = "Numeric ID of the GitHub owner (user or org). Needed because repos created after 2026-07-15 use immutable OIDC subjects that include IDs."
+  type        = string
+  default     = null
+}
+
+variable "infra_repo_id" {
+  description = "Numeric ID of the infra GitHub repo. Needed together with github_owner_id (immutable OIDC subject)."
+  type        = string
+  default     = null
+}

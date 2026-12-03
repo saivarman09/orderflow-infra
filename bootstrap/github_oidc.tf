@@ -1,4 +1,4 @@
-# ---------------------------------------------------------------------------
+ # ---------------------------------------------------------------------------
 # GitHub Actions -> AWS with OIDC (no long-lived access keys anywhere).
 # The trust policy pins WHICH repo / event / branch may assume the role.
 # More roles (ECR push, EKS deploy, terraform apply) are added in later steps.
@@ -21,6 +21,12 @@ data "aws_iam_openid_connect_provider" "github" {
   count = var.create_github_oidc_provider ? 0 : 1
 
   url = local.github_oidc_url
+}
+
+# GitHub repos created after 2026-07-15 put numeric owner/repo IDs in the OIDC
+# subject (repo:OWNER@OWNER_ID/REPO@REPO_ID:...). Older repos use repo:OWNER/REPO:...
+locals {
+  github_infra_subject = var.github_owner_id != null && var.infra_repo_id != null ? "repo:${var.github_owner}@${var.github_owner_id}/${var.infra_repo}@${var.infra_repo_id}" : "repo:${var.github_owner}/${var.infra_repo}"
 }
 
 locals {
@@ -50,8 +56,8 @@ data "aws_iam_policy_document" "tf_plan_trust" {
       variable = local.github_oidc_sub
 
       values = [
-        "repo:${var.github_owner}/${var.infra_repo}:pull_request",
-        "repo:${var.github_owner}/${var.infra_repo}:ref:refs/heads/main",
+        "${local.github_infra_subject}:pull_request",
+        "${local.github_infra_subject}:ref:refs/heads/main",
       ]
     }
   }
