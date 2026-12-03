@@ -1,4 +1,4 @@
- # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
 # GitHub Actions -> AWS with OIDC (no long-lived access keys anywhere).
 # The trust policy pins WHICH repo / event / branch may assume the role.
 # More roles (ECR push, EKS deploy, terraform apply) are added in later steps.
