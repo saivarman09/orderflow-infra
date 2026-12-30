@@ -1,0 +1,153 @@
+# Terraform pipeline for orderflow-infra
+#   Pull request : format check + validate, then a read-only plan shown in the run summary
+#   Manual run   : plan (read-only role) -> you approve -> apply or destroy (admin role)
+#
+# Repository variables:  AWS_REGION, AWS_PLAN_ROLE_ARN, TF_STATE_BUCKET
+# Environment "aws-dev": AWS_APPLY_ROLE_ARN   (required reviewer = you, main branch only)
+name: terraform
+
+on:
+  pull_request:
+    paths:
+      - "stacks/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: Which stack to run
+        type: choice
+        required: true
+        options:
+          - foundation
+      action:
+        description: apply creates or changes resources, destroy deletes them
+        type: choice
+        required: true
+        options:
+          - apply
+          - destroy
+
+permissions:
+  contents: read
+
+jobs:
+  # 1. Cheap checks that need no AWS access at all
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Format check
+        run: terraform fmt -check -recursive stacks
+      - name: Validate every stack (no backend, no credentials)
+        run: |
+          for dir in stacks/*/; do
+            echo "== $dir"
+            (cd "$dir" && terraform init -backend=false -input=false && terraform validate)
+          done
+
+  # 2. Plan with the READ-ONLY role (safe for pull requests)
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      id-token: write # lets the job request a GitHub OIDC token; grants no AWS access by itself
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(github.event_name == 'pull_request' && '["foundation"]' || format('["{0}"]', inputs.stack)) }}
+    defaults:
+      run:
+        working-directory: stacks/${{ matrix.stack }}
+    env:
+      ACTION: ${{ inputs.action }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assume the read-only AWS role (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Plan
+        run: |
+          FLAGS=""
+          if [ "$ACTION" = "destroy" ]; then FLAGS="-destroy"; fi
+          terraform plan -input=false -no-color $FLAGS -out=tfplan
+
+      - name: Show the plan in the run summary
+        run: |
+          terraform show -no-color tfplan > plan.txt
+          {
+            echo "### Terraform plan: ${{ matrix.stack }} (${ACTION:-pull request})"
+            echo '```'
+            cat plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the plan for the apply job
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.stack }}
+          path: |
+            stacks/${{ matrix.stack }}/tfplan
+            stacks/${{ matrix.stack }}/.terraform.lock.hcl
+          include-hidden-files: true
+          retention-days: 1
+
+  # 3. Apply exactly that saved plan, after a human approves the "aws-dev" environment
+  apply:
+    if: github.event_name == 'workflow_dispatch'
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: aws-dev
+    concurrency:
+      group: terraform-state
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: stacks/${{ inputs.stack }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the approved plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ inputs.stack }}
+          path: stacks/${{ inputs.stack }}
+
+      - name: Assume the apply AWS role (OIDC, environment aws-dev)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Apply the saved plan
+        run: terraform apply -input=false tfplan
+
+      - name: Show outputs
+        if: inputs.action == 'apply'
+        run: terraform output
